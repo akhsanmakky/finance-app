@@ -11,13 +11,13 @@ export type Category =
 
 // Interface: bentuk/struktur sebuah objek transaksi
 export interface Transaction {
-  readonly id: string; // readonly: tidak bisa diubah setelah dibuat
+  readonly id: string; 
   title: string;
   amount: number;
   type: TransactionType;
   category: Category;
-  date: string; // format: "YYYY-MM-DD"
-  note?: string; // tanda "?" artinya opsional
+  date: string; 
+  note?: string; 
 }
 
 export interface Summary {
