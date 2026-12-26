@@ -1,13 +1,25 @@
 
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
+
 import type { Transaction } from "../constants/types";
+
 import {
   deleteTransactionById,
   fetchTransactions,
   insertTransaction,
 } from "../services/supabaseTransactionService";
-import type { NewTransaction } from "../services/supabaseTransactionService";
+
+import type {
+  NewTransaction,
+} from "../services/supabaseTransactionService";
+
 import { notifyTransactionSaved } from "../services/financeNotificationService";
 import { useAuth } from "./AuthContext";
 
@@ -20,69 +32,132 @@ interface TransactionContextType {
   reload: () => void;
 }
 
-const TransactionContext = createContext<TransactionContextType | null>(null);
+const TransactionContext =
+  createContext<TransactionContextType | null>(null);
 
-export function TransactionProvider({ children }: { children: ReactNode }) {
+export function TransactionProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
   const { user } = useAuth();
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
 
-  const loadTransactions = () => {
-    setLoading(true);
-    setError(null);
+  const [reloadVersion, setReloadVersion] = useState(0);
+  const [completedRequestKey, setCompletedRequestKey] =
+    useState<string | null>(null);
 
-    fetchTransactions()
-      .then((data) => {
-        setTransactions(data);
-      })
-      .catch((err: Error) => {
-        setError(err.message);
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  };
+  const [requestError, setRequestError] = useState<{
+    userId: string;
+    message: string;
+  } | null>(null);
 
-  // Muat transaksi ketika pengguna login atau berganti akun.
+  const userId = user?.id ?? null;
+
+  const requestKey = userId
+    ? `${userId}:${reloadVersion}`
+    : null;
+
+  // Memuat transaksi ketika pengguna login atau berganti akun.
   useEffect(() => {
-    if (user) {
-      loadTransactions();
-    } else {
-      setTransactions([]);
-      setError(null);
-      setLoading(false);
+    if (!userId || !requestKey) {
+      return;
     }
-  }, [user?.id]);
 
-  // Simpan transaksi ke Supabase dan tampilkan notifikasi.
+    // Simpan nilai yang sudah dipastikan tidak null.
+    const activeUserId = userId;
+    const activeRequestKey = requestKey;
+
+    let isActive = true;
+
+    async function loadTransactions() {
+      try {
+        const data = await fetchTransactions();
+
+        if (!isActive) return;
+
+        setTransactions(data);
+        setLoadedUserId(activeUserId);
+        setRequestError(null);
+      } catch (err: unknown) {
+        if (!isActive) return;
+
+        setRequestError({
+          userId: activeUserId,
+          message:
+            err instanceof Error
+              ? err.message
+              : "Gagal memuat transaksi.",
+        });
+      } finally {
+        if (isActive) {
+          setCompletedRequestKey(activeRequestKey);
+        }
+      }
+    }
+
+    void loadTransactions();
+
+    return () => {
+      isActive = false;
+    };
+  }, [userId, requestKey]);
+
+  // Status loading berdasarkan permintaan akun aktif.
+  const loading = Boolean(
+    userId && completedRequestKey !== requestKey
+  );
+
+  // Hanya tampilkan transaksi akun yang sedang login.
+  const visibleTransactions =
+    userId && loadedUserId === userId
+      ? transactions
+      : [];
+
+  // Tampilkan error untuk akun yang sedang aktif.
+  const visibleError =
+    requestError?.userId === userId
+      ? requestError.message
+      : null;
+
+  // Memuat ulang transaksi.
+  const reload = useCallback(() => {
+    if (!userId) return;
+
+    setReloadVersion((previous) => previous + 1);
+  }, [userId]);
+
+  // Menyimpan transaksi ke Supabase dan mengirim notifikasi.
   const addTransaction = async (item: NewTransaction) => {
     const saved = await insertTransaction(item);
 
-    // Perbarui daftar transaksi setelah penyimpanan berhasil.
-    setTransactions((prev) => [saved, ...prev]);
+    // Perbarui daftar transaksi setelah berhasil disimpan.
+    setTransactions((previous) => [saved, ...previous]);
 
-    // Tampilkan notifikasi berdasarkan transaksi yang tersimpan.
-    // Fungsi notifikasi menangani error sendiri sehingga
-    // kegagalan notifikasi tidak membatalkan transaksi.
+    // Notifikasi tidak membatalkan penyimpanan transaksi.
     await notifyTransactionSaved(saved);
   };
 
+  // Menghapus transaksi dari Supabase.
   const removeTransaction = async (id: string) => {
     await deleteTransactionById(id);
-    setTransactions((prev) => prev.filter((t) => t.id !== id));
+
+    setTransactions((previous) =>
+      previous.filter((transaction) => transaction.id !== id)
+    );
   };
 
   return (
     <TransactionContext.Provider
       value={{
-        transactions,
+        transactions: visibleTransactions,
         loading,
-        error,
+        error: visibleError,
         addTransaction,
         removeTransaction,
-        reload: loadTransactions,
+        reload,
       }}
     >
       {children}
@@ -90,6 +165,7 @@ export function TransactionProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// Custom hook untuk mengakses TransactionContext.
 export function useTransactions() {
   const context = useContext(TransactionContext);
 

@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -23,6 +22,22 @@ import {
 } from "../services/notificationService";
 
 const STORAGE_KEY = "financeflow-last-notification-id";
+
+async function loadNotificationStatus() {
+  const [permission, scheduled, savedId] = await Promise.all([
+    Notifications.getPermissionsAsync(),
+    Notifications.getAllScheduledNotificationsAsync(),
+    SecureStore.getItemAsync(STORAGE_KEY),
+  ]);
+
+  return {
+    permissionStatus: permission.granted
+      ? "Diizinkan"
+      : "Belum diizinkan",
+    scheduledCount: scheduled.length,
+    lastNotificationId: savedId,
+  };
+}
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -68,9 +83,7 @@ function ActionCard({
 
       <View style={styles.actionInfo}>
         <Text style={styles.actionTitle}>{title}</Text>
-        <Text style={styles.actionDescription}>
-          {description}
-        </Text>
+        <Text style={styles.actionDescription}>{description}</Text>
         {badge && (
           <View style={styles.actionBadge}>
             <Text style={styles.actionBadgeText}>{badge}</Text>
@@ -89,8 +102,7 @@ function ActionCard({
 
 export default function NotificationScreen() {
   const [busy, setBusy] = useState(false);
-  const [permissionStatus, setPermissionStatus] =
-    useState("Memeriksa...");
+  const [permissionStatus, setPermissionStatus] = useState("Memeriksa...");
   const [scheduledCount, setScheduledCount] = useState(0);
   const [lastNotificationId, setLastNotificationId] =
     useState<string | null>(null);
@@ -99,25 +111,38 @@ export default function NotificationScreen() {
 
   async function refreshStatus() {
     try {
-      const [permission, scheduled, savedId] = await Promise.all([
-        Notifications.getPermissionsAsync(),
-        Notifications.getAllScheduledNotificationsAsync(),
-        SecureStore.getItemAsync(STORAGE_KEY),
-      ]);
+      const status = await loadNotificationStatus();
 
-      setPermissionStatus(
-        permission.granted ? "Diizinkan" : "Belum diizinkan"
-      );
-
-      setScheduledCount(scheduled.length);
-      setLastNotificationId(savedId);
+      setPermissionStatus(status.permissionStatus);
+      setScheduledCount(status.scheduledCount);
+      setLastNotificationId(status.lastNotificationId);
     } catch (error) {
       console.error("Gagal memuat status notifikasi:", error);
     }
   }
 
+  // Memuat status awal secara asynchronous dan membersihkan proses
+  // apabila layar dilepas sebelum data selesai dibaca.
   useEffect(() => {
-    void refreshStatus();
+    let isActive = true;
+
+    loadNotificationStatus()
+      .then((status) => {
+        if (!isActive) return;
+
+        setPermissionStatus(status.permissionStatus);
+        setScheduledCount(status.scheduledCount);
+        setLastNotificationId(status.lastNotificationId);
+      })
+      .catch((error: unknown) => {
+        if (isActive) {
+          console.error("Gagal memuat status notifikasi:", error);
+        }
+      });
+
+    return () => {
+      isActive = false;
+    };
   }, []);
 
   async function handleSendNow() {
@@ -129,7 +154,7 @@ export default function NotificationScreen() {
       if (!granted) {
         Alert.alert(
           "Izin diperlukan",
-          "Aktifkan izin notifikasi melalui pengaturan iPhone."
+          "Aktifkan izin notifikasi melalui pengaturan perangkat."
         );
         await refreshStatus();
         return;
@@ -180,11 +205,9 @@ export default function NotificationScreen() {
       const newId = await scheduleFunction();
 
       await SecureStore.setItemAsync(STORAGE_KEY, newId);
-
       setLastNotificationId(newId);
 
       Alert.alert("Berhasil", label);
-
       await refreshStatus();
     } catch (error) {
       Alert.alert(
@@ -214,7 +237,6 @@ export default function NotificationScreen() {
 
       await cancelNotification(notificationId);
       await SecureStore.deleteItemAsync(STORAGE_KEY);
-
       setLastNotificationId(null);
 
       Alert.alert(
@@ -253,6 +275,8 @@ export default function NotificationScreen() {
             style={styles.refreshIcon}
             onPress={() => void refreshStatus()}
             disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel="Perbarui status notifikasi"
           >
             <Ionicons name="refresh-outline" size={22} color="#202020" />
           </Pressable>
@@ -270,9 +294,7 @@ export default function NotificationScreen() {
             </View>
 
             <View style={styles.heroLabel}>
-              <Text style={styles.heroLabelText}>
-                FINANCIAL REMINDER
-              </Text>
+              <Text style={styles.heroLabelText}>FINANCIAL REMINDER</Text>
             </View>
           </View>
 
@@ -315,7 +337,7 @@ export default function NotificationScreen() {
             <View style={styles.statusInfo}>
               <Text style={styles.statusTitle}>Izin perangkat</Text>
               <Text style={styles.statusDescription}>
-                Status akses notifikasi iPhone
+                Status akses notifikasi perangkat
               </Text>
             </View>
 
@@ -360,17 +382,13 @@ export default function NotificationScreen() {
             </View>
 
             <View style={styles.statusInfo}>
-              <Text style={styles.statusTitle}>
-                Pengingat terjadwal
-              </Text>
+              <Text style={styles.statusTitle}>Pengingat terjadwal</Text>
               <Text style={styles.statusDescription}>
                 Total jadwal aktif pada perangkat
               </Text>
             </View>
 
-            <Text style={styles.scheduledNumber}>
-              {scheduledCount}
-            </Text>
+            <Text style={styles.scheduledNumber}>{scheduledCount}</Text>
           </View>
         </View>
 
@@ -440,9 +458,7 @@ export default function NotificationScreen() {
             </View>
 
             <View style={{ flex: 1 }}>
-              <Text style={styles.cancelTitle}>
-                Batalkan pengingat
-              </Text>
+              <Text style={styles.cancelTitle}>Batalkan pengingat</Text>
               <Text style={styles.cancelDescription}>
                 Hapus jadwal terakhir yang disimpan.
               </Text>
@@ -457,6 +473,7 @@ export default function NotificationScreen() {
             ]}
             onPress={() => void handleCancel()}
             disabled={busy}
+            accessibilityRole="button"
           >
             <Text style={styles.cancelButtonText}>
               Batalkan Jadwal Terakhir
@@ -474,7 +491,7 @@ export default function NotificationScreen() {
 
           <Text style={styles.infoText}>
             Pastikan izin notifikasi sudah diberikan melalui pengaturan
-            iPhone agar pemberitahuan dapat muncul.
+            perangkat agar pemberitahuan dapat muncul.
           </Text>
         </View>
 

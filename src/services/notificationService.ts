@@ -1,21 +1,26 @@
+
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
+import { AndroidImportance } from "expo-notifications";
 
 // Meminta izin notifikasi dari pengguna.
 export async function requestNotificationPermission(): Promise<boolean> {
+  // Membuat notification channel khusus Android.
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("default", {
       name: "Notifikasi FinanceFlow",
-      importance: Notifications.AndroidImportance.MAX,
+      importance: AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: "#208AEF",
     });
   }
 
+  // Memeriksa izin yang sudah diberikan.
   const currentPermission = await Notifications.getPermissionsAsync();
 
   let finalStatus = currentPermission.status;
 
+  // Meminta izin jika belum diberikan.
   if (finalStatus !== "granted") {
     const requestedPermission =
       await Notifications.requestPermissionsAsync();
@@ -55,6 +60,7 @@ export async function scheduleOneMinuteNotification(): Promise<string> {
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
       seconds: 60,
+      channelId: "default",
     },
   });
 }
@@ -74,6 +80,7 @@ export async function scheduleDailyNotification(): Promise<string> {
       type: Notifications.SchedulableTriggerInputTypes.DAILY,
       hour: 20,
       minute: 0,
+      channelId: "default",
     },
   });
 }

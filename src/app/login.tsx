@@ -86,7 +86,7 @@ export default function LoginScreen() {
               </View>
               <View style={s.heroPill}>
                 <Ionicons name="sparkles" size={13} color={C.ink} />
-                <Text style={s.heroPillText}>LET'S ORGANIZE</Text>
+                <Text style={s.heroPillText}>LET&apos;S ORGANIZE</Text>
               </View>
             </View>
 
